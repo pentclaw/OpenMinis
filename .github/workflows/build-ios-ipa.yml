@@ -43,8 +43,10 @@ jobs:
 
       - name: Homebrew toolchain
         run: |
-          brew install ninja llvm libarchive pkg-config go python3 meson
+          brew install ninja llvm lld libarchive pkg-config go python3 meson
           echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG=$(brew --prefix)/bin/pkg-config" >> "$GITHUB_ENV"
 
       - name: Metal Toolchain
         if: ${{ !inputs.skip_metal }}
