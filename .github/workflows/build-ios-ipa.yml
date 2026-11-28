@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 240
     env:
       XCODE_APP: /Applications/Xcode_${{ inputs.xcode_version }}.app
+      GOEXPERIMENT: ''
     steps:
       - name: Checkout with submodules
         uses: actions/checkout@v4
@@ -43,11 +44,18 @@ jobs:
 
       - name: Homebrew toolchain
         run: |
-          brew install ninja llvm lld libarchive pkg-config go python3 meson
+          brew install ninja llvm lld libarchive pkg-config python3 meson
           echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix go)/bin" >> "$GITHUB_PATH"
           echo "PKG_CONFIG=$(brew --prefix)/bin/pkg-config" >> "$GITHUB_ENV"
+
+      - name: Go 1.25 (no jsonv2 experiment)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.5'
+          cache: false
+        env:
+          GOEXPERIMENT: ''
 
       - name: Metal Toolchain
         if: ${{ !inputs.skip_metal }}
