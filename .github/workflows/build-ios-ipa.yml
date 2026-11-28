@@ -81,6 +81,8 @@ jobs:
       - name: Build app (no signing)
         run: |
           set -eux
+          cp src/ios/Configs/ProviderCustomization.xcconfig.example \
+             src/ios/Configs/ProviderCustomization.xcconfig
           xcodebuild -project src/ios/Minis.xcodeproj \
             -scheme Minis \
             -configuration Debug \
