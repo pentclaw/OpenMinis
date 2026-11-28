@@ -1,0 +1,94 @@
+name: Build unsigned iOS IPA
+
+# 用途：从 OpenMinis 源码构建 unsigned IPA（App Store 下架后的自救路径）
+# 放到你 fork 的 .github/workflows/build-ios-ipa.yml，然后在 Actions 页手动 Run workflow。
+# 产物是未签名 .ipa，必须自行签名才能装到设备（SideStore / AltStore / 付费开发者证书）。
+# 未验证：本流程按 BUILDING.md 复刻，尚未在 GitHub Actions 上实跑过。
+
+on:
+  workflow_dispatch:
+    inputs:
+      xcode_version:
+        description: 'Xcode version on the runner'
+        required: false
+        default: '26.6'
+      skip_metal:
+        description: 'Skip Metal Toolchain download (FFmpeg loses yadif_videotoolbox)'
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      XCODE_APP: /Applications/Xcode_${{ inputs.xcode_version }}.app
+    steps:
+      - name: Checkout with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Select Xcode
+        run: |
+          if [ ! -d "$XCODE_APP" ]; then
+            echo "::warning::$XCODE_APP not found, falling back to default Xcode"
+          else
+            sudo xcode-select -s "$XCODE_APP"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Homebrew toolchain
+        run: |
+          brew install ninja llvm libarchive pkg-config go python3 meson
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+
+      - name: Metal Toolchain
+        if: ${{ !inputs.skip_metal }}
+        run: |
+          xcodebuild -downloadComponent MetalToolchain || true
+          xcrun -sdk iphoneos metal --version || echo "::warning::metal compiler unavailable"
+
+      - name: Build native dependencies
+        run: |
+          set -eux
+          ./deps/build_lame.sh
+          ./deps/build_ffmpeg.sh
+          ./deps/build_ish.sh
+          ./deps/prepare_alpine_rootfs.sh
+          ./deps/build_rclone_ios.sh
+
+      - name: Build app (no signing)
+        run: |
+          set -eux
+          xcodebuild -project src/ios/Minis.xcodeproj \
+            -scheme Minis \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -eux
+          APP=$(find build/Build/Products -maxdepth 2 -name '*.app' | head -1)
+          echo "app: $APP"
+          [ -n "$APP" ] || { echo "no .app produced"; exit 1; }
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry "OpenMinis-unsigned-$(date +%Y%m%d).ipa" Payload
+          ls -lh *.ipa
+          shasum -a 256 *.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenMinis-unsigned-ipa
+          path: '*.ipa'
+          retention-days: 14
